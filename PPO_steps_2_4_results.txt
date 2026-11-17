@@ -1,0 +1,14 @@
+Steps 2–4 results. Level 2 was still not reached. Each arm restored the same Level 1 checkpoint and ran 8 PPO updates (64 training flights) plus frozen eval flights that were not learned.
+
+Roof reward (step 2)
+- Roof on: 5 landings, mean max height 5.60, peak 11.4, mean roof shaping 11.06
+- Roof off: 2 landings, mean max height 5.86, peak 12.0, roof shaping 0
+Turning the roof reward off did not reduce altitude and produced fewer landings in this sample. Leave roofClearReward at 15.
+
+Frozen eval (step 3)
+Diagnostic probes no longer promote. Mastery demotion now requires two failures. Every 4 updates, one greedy and one sampled eval flight run on the current level and stay out of the training buffer. Those flights are in the logs as eval_greedy and eval_sampled.
+
+Adam (step 4)
+SGD updates were still moving the policy by about 0.0003 in first-layer norm, with KL and clip fraction at 0. Adam, with the same learning rate and the roof reward left on, moved the first layer by about 0.032 per update. KL and clip fraction stayed 0, and that arm had 0 landings. Do not switch the trainer to Adam on this sample.
+
+The live ppo_pilot.json was restored to the pre-test Level 1 snapshot ppo_pilot_ab_t0_level1.json.

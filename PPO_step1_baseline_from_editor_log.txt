@@ -1,0 +1,16 @@
+flights_logged: 1573
+landings: 55
+crashes: 1517
+empty_fuel: 1
+landing_rate: 0.03496503496503497
+roof_reward_mean: 11.263382072472982
+roof_at_cap_15: 775
+roof_cap_fraction: 0.4926891290527654
+updates_logged: 188
+mean_scaled_value_target_mean: -0.5235106382978724
+w1_change_norm_mean: 0.00033776595744680854
+kl_mean: 0.0
+clip_frac_mean: 0.0
+probe_unchanged_fraction: 0.0
+last_8_mret: [-0.56, -0.59, -0.54, -0.63, -0.37, -0.37, -0.58, -0.69]
+last_probe: ('0.14 0.14 0.13 0.24 0.13 0.23', '0')

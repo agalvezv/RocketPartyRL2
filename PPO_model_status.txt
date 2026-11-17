@@ -1,0 +1,63 @@
+RocketParty PPO model and training status
+Recorded 16 November 2026, from the live save and the current editor session.
+The height penalty and the held greedy check are in the script and are not part of these results yet.
+
+Model
+Proximal policy optimization, one shared actor-critic for all eight levels.
+Discrete actions, held for 0.25 seconds. The policy is a categorical distribution over six actions.
+Hidden layer: 64 tanh units. Input size: 244.
+Ship features 9, level one-hot 8, obstacle slots 16 with 14 features each, nearest fuel pickup 3.
+Actions: 0 coast, 1 thrust, 2 turn away from the pad, 3 turn toward the pad, 4 thrust and turn away, 5 thrust and turn toward the pad.
+Model version 5. Curriculum version 2.
+Full arrays: C:\Users\xande\AppData\LocalLow\DefaultCompany\RocketParty\ppo_pilot.json
+
+Update
+Clip epsilon 0.2, 4 epochs, learning rate 0.0003.
+Discount 0.95 per second. GAE lambda 0.95. Entropy coefficient 0.02. Value coefficient 0.5.
+Returns are divided by 100 inside the advantage calculation.
+The first layer, the action head, and the value head are clipped separately, each at gradient norm 0.5.
+An update runs after 8 stored flights or 512 decisions, on a finished flight.
+Greedy flights are not stored.
+
+Thrust rule in the script now
+A penalty is subtracted from actions 1, 4, and 5 as the ship rises.
+It is 0 within 1 m of the pad and about 1 at 4 m above the pad, then keeps growing.
+Thrust is set to unavailable once the body reaches y = 11. The ceiling reference in the observation stays y = 12.5.
+A timed greedy check runs only after a stored flight has landed.
+
+Action scores (bLogits)
+0 coast                  -0.0009
+1 thrust                  0.0039
+2 turn away from the pad  0.0047
+3 turn toward the pad     0.5908
+4 thrust and turn away    0.0060
+5 thrust and turn toward  0.6001
+These started at 0, 0, 0, 0.60, 0, 0.60. The two pad-direction scores have barely moved.
+
+Other parameters
+Value bias bValue: -0.0910. It started at 0.
+First-layer bias b1: 64 values, from -0.0117 to 0.0116, mean about 0. They started at 0.
+First-layer weights w1: 15616 values, min -0.0702, max 0.0686, mean -0.000236. Initialization scale is about 0.064.
+Action-head weights wLogits: 384 values, min -0.1245, max 0.1256, mean -0.00347. Initialization scale is 0.125.
+Value weights wValue: 64 values, min -0.1315, max 0.1205, mean 0.001523.
+
+Rewards on the rocket
+Landing +100. Crash -100. Empty fuel -100.
+New distance along the course up to +15. Passing a hazard +25. Clearing a hazard roof +15.
+Staying on course +0.1 per decision. Stall -0.25 per decision after 5 seconds without progress.
+Training time scale 10.
+
+Curriculum saved with the weights
+Frontier: Level 1. Flights since the last side trip: 2.
+Recent flights, oldest first: crash, crash, landing, crash.
+No greedy check is pending. No exam is running.
+
+Latest training session
+This session started after the thrust-while-turning score was lowered to 0.60 and the hard thrust ban was moved to y = 11.
+Level 1 greedy replay failed once, and the frontier returned to Level 1.
+Training flights on Level 1: 367.
+Greedy checks of Level 1: 91, all crashed. None cleared.
+Level 2 flights in this session: 0.
+Updates: 35. Mean return -0.339. Best batch +0.15. Worst batch -0.51.
+Last eight batch returns: -0.39, -0.16, -0.45, -0.07, -0.27, -0.29, -0.43, +0.03.
+Training was still running when this note was written.

@@ -1,0 +1,46 @@
+Steps 1 and 2 — 17 November 2026
+Context: frontier still Level 1; Level 2 not reached; greedy Level 1 checks failing.
+
+STEP 1 — Baseline diagnostics (done in code + retrospective from Editor.log)
+---------------------------------------------------------------------------
+Code (Assets/Scripts/PpoTrainingDiagnostics.cs + PpoRocketPilot.cs):
+  - Each learning update appends a row to:
+      %USERPROFILE%\AppData\LocalLow\DefaultCompany\RocketParty\ppo_updates_<runLabel>.csv
+  - Each training flight appends a row to:
+      %USERPROFILE%\AppData\LocalLow\DefaultCompany\RocketParty\ppo_flights_<runLabel>.csv
+  - Console still logs grad norms, change norms, KL, entropy, clip fraction, critic loss,
+    explained variance, mean scaled value target, and fixed-observation probe probabilities.
+
+Retrospective baseline (Editor.log, 1573 stored flights / 188 updates before CSV existed):
+  - Landing rate ~3.5% on stored Level 1 training flights.
+  - Mean roof shaping per flight ~11.3; ~49% of flights hit the +15 roof shaping cap per episode.
+  - Mean scaled value target per update ~-0.52 (consistent with crash-heavy batches).
+  - Mean w1 change norm per update ~0.00034 (policy moves very slowly vs clip budget).
+  - KL ~0 and clip fraction ~0 → ratios stay near 1; updates barely change the policy.
+  - Probe on first buffer observation still ~0.14/0.14/0.13/0.24/0.13/0.23 (pad-direction bias).
+
+Interpretation before roof A/B:
+  - Optimization is active but not shifting decisions much yet; do not raise LR until fresh CSVs confirm the same pattern on the corrected GAE build.
+  - Large roof terms on crash flights support testing roofClearReward = 0 while still on Level 1.
+
+STEP 2 — Roof reward A/B (checkpoint frozen at Level 1)
+-------------------------------------------------------
+Shared checkpoint copy (both arms start from the same weights):
+  C:\Users\xande\AppData\LocalLow\DefaultCompany\RocketParty\ppo_pilot_ab_t0_level1.json
+
+Arm A — baseline (current incentive):
+  1. Copy ab_t0 file over ppo_pilot.json (or restore from ab_t0 before each arm).
+  2. PlayerRocket prefab: diagnosticRunLabel = baseline_roof15, roofRewardExperimentOff = off.
+  3. Press P; run until 8 updates (~64 stored flights) or hold P and save.
+  4. Compare ppo_flights_baseline_roof15.csv and ppo_updates_baseline_roof15.csv.
+
+Arm B — roof off (experiment):
+  1. Restore ppo_pilot.json from ppo_pilot_ab_t0_level1.json again (same starting weights).
+  2. PlayerRocket prefab: diagnosticRunLabel = experiment_roof0, roofRewardExperimentOff = on.
+     (Inspector still shows roofClearReward 15 for visibility; runtime rate is forced to 0.)
+  3. Same flight budget as Arm A.
+  4. Compare landing rate, max_y, at_thrust_ceiling, roof column (should be ~0), route_progress — not total reward.
+
+Success criteria while Level 2 is unreachable:
+  - More landings or higher route_progress without more at_thrust_ceiling=1 rows in Arm B vs A.
+  - If Arm B wins, keep roof off for further Level 1 greedy-check training before touching optimizer knobs.

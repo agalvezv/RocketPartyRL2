@@ -1,0 +1,309 @@
+RocketParty PPO results as of 17 November 2026
+
+Project: c:\Projects\Unity\RocketPartyRL\RocketPartyRL
+Unity: 6000.3.27f1
+Company / product: DefaultCompany / RocketParty
+Saved runs and flight logs: C:\Users\xande\AppData\LocalLow\DefaultCompany\RocketParty
+Active pilot: PpoRocketPilot on the PlayerRocket prefab. UcbRocketPilot is on the same prefab and is disabled, so its inspector numbers are not in use.
+Scene used for every run below: Level 1. The scene file has not been edited. Practice modes turn hazards off in memory and reload the original scene for the next flight.
+
+This note records the measurements in the saved CSV and checkpoint files. A greedy check is an exam: the pilot always takes its most likely action, the weights are not updated, and the hash is compared before and after. Training flights sample actions and then update the network.
+
+
+1. Where the work stands
+
+Level 1 is still the frontier. The rocket can leave the pad upright. It cannot yet repeat an upright flight to the finish pad.
+
+The launch exam passed. From ppo_run_launch_a.json, 20 of 20 greedy flights climbed past 3.5 m with the absolute roll at or under 35 degrees. Those flights end at that line, so they are not landings.
+
+The open-course exam has not passed. With the building off, sampled flights sometimes reach the finish. Greedy flights do not. The latest exam, ppo_run_traverse_upright.json, tipped over on 20 of 20 flights at 8 percent of the course and 5.68 m. The advancement gate for this stage is 16 of 20 greedy arrivals. The building stays off until that gate is met.
+
+The checkpoint to continue from is ppo_run_traverse_upright.json.
+Weight hash: 251ae8058491156b13bab484421a68ddbd3429702db4b3815d5220ec1913df81
+It was trained with Adam for 16 updates and 2,255 decisions. Adam step counter: 128.
+Probe probabilities, in action order coast, thrust, turn_neg, turn_pos, thrust_turn_neg, thrust_turn_pos:
+0.0704  0.2369  0.0681  0.0831  0.2474  0.2941
+
+The top greedy action is thrust while turning positive, at about 29 percent. Plain thrust is about 24 percent. That gap is why the exam still tips: the usual opening is thrust plus a turn, and the turn carries the roll through 35 degrees.
+
+
+2. Inspector values that are actually on the rocket
+
+These are the serialized values on Assets\Prefab\PlayerRocket.prefab, not the numbers written as defaults in the scripts. Where a script default differs, both are listed.
+
+Movement
+  thrust_strength: 1200
+  rotate_strength: 100
+  pilotRotationSpeedMultiplier: 0.4
+  movementMultiplier starts at 1
+
+  The pilot turn rate is rotate_strength times pilotRotationSpeedMultiplier, then times Time.fixedDeltaTime inside RotatePush. With the fixed timestep at 0.02 s, that is 40 degrees per simulation second.
+  Keyboard and gamepad rotation do not use the multiplier. At these inspector values a hand-flown turn is 100 degrees per simulation second.
+  The script defaults are rotate_strength 1 and pilotRotationSpeedMultiplier 40. Those defaults also give the pilot 40 degrees per second, but they would make a hand turn only 1 degree per second. The prefab overrides both fields, so a hand turn is the faster one.
+
+  Thrust is applied as:
+    AddRelativeForce(up * thrust_strength * movementMultiplier * Time.fixedDeltaTime)
+  Force mode is the default Force mode, which multiplies by the fixed timestep again during integration. Changing the fixed timestep changes how hard the rocket thrusts. The fixed timestep has been left at 0.02 s.
+
+Rigidbody
+  mass: 1
+  linear damping: 0.5
+  angular damping: 0.05
+  use gravity: on
+  is kinematic: off
+  collision detection: discrete
+  constraints value 56: position Z frozen, rotation X frozen, rotation Y frozen. The rocket moves in X and Y and rolls about Z.
+  collider: box, size (2, 2, 1.3), center (0, 1, 0)
+
+ShipHud
+  maxFuel: 1
+  fuelLostPerSecond: 0.1
+  Continuous thrust empties the tank in 10 seconds. The script default for fuelLostPerSecond is 0.05. The prefab value is the one in use.
+  Fuel on Level 1 is present and inactive, so the tank is not refilled on this course.
+
+CollisionHandler
+  crashseq_delay: 2 seconds
+  finishseq_delay: 1 second
+  emptyFuelSafeDelay: 30 seconds
+  Contact with a Finish collider is a landing. Other contacts, other than fuel and speed-boost objects, are crashes. There is no upright or low-speed requirement in the collision script. The upright rule below is enforced by the trainer during traversal practice only.
+
+PpoRocketPilot (enabled)
+  decisionInterval: 0.25 seconds
+  trainingTimeScale: 10
+  discountPerSecond: 0.95
+  landingsBeforeAdvance: 3
+  laterLevelLandings: 4
+  landingReward: 100
+  crashReward: -100
+  emptyFuelReward: -100
+  denseProgressRewardPerFraction: 15
+  surviveReward: 0.1
+  stationaryPenalty: -0.25
+  inactivityGraceSeconds: 5 seconds
+  passObstacleReward: 25
+  roofClearReward: 15
+  diagnosticRunLabel: step2_metrics
+  roofRewardExperimentOff: off
+
+  An ordinary press of Play, with no batch queue, starts SGD training under the label step2_metrics at 10x time. That path can write the live ppo_pilot.json file. Named run files are separate. Do not press Play or P unless a new queued run is the thing being started. P holds training and can apply one extra optimizer step to the live file.
+
+  The Game view is set to Play Focused. Training time pauses when the Unity window is not in front.
+
+UcbRocketPilot (disabled)
+  Its rewards and guidance numbers are stored on the prefab and are not used while the component is disabled. In particular its emptyFuelReward of -80 and denseProgressRewardPerFraction of 25 are not the PPO values.
+
+
+3. Project physics
+
+From ProjectSettings\DynamicsManager.asset:
+  gravity: (0, -12, 0)
+  bounce threshold: 2
+  default solver iterations: 6
+
+From ProjectSettings\TimeManager.asset:
+  fixed timestep: 0.02 seconds
+  maximum allowed timestep: 0.33333334 seconds
+
+
+4. Trainer constants that are not on the inspector
+
+Network
+  input size 244: 9 ship features, 8 level bits, 16 obstacles times 14 features, 3 fuel features
+  one hidden layer of 64 tanh units
+  6 actions and a scalar value
+  model version 5
+  curriculum version 2
+  return scale 100
+
+Actions, in probe order
+  0 coast
+  1 thrust
+  2 turn_neg
+  3 turn_pos
+  4 thrust_turn_neg
+  5 thrust_turn_pos
+
+Optimizer
+  learning rate 0.0003
+  Adam beta1 0.9, beta2 0.999, epsilon 1e-8
+  SGD is the Play-button optimizer. Adam is used only when a batch request sets useAdam.
+  4 epochs per update
+  clip epsilon 0.2
+  value coefficient 0.5
+  entropy coefficient 0.02
+  GAE lambda 0.95
+  gradient norm clip 0.5
+  rollout ends after 8 episodes or 512 decisions
+  speed cap inside the trainer: 22
+
+Thrust masking
+  Thrust logits are reduced once the rocket is more than 1 m above the pad, by 0.35 per extra meter.
+  Thrust actions are removed once the body reaches y = 11. The ceiling reference used in the observation is 12.5.
+
+Launch and upright limits, used by practice modes
+  launch clearance: 3.5 m above the start pad
+  maximum absolute roll: 35 degrees
+
+Level 1 layout
+  Start_Pad at x = -10, y = 1
+  Finish_Pad at x = 10, y = 1
+  Building_02, tagged Obstacles, between the pads near x = -0.97
+  Terrain at y = -5
+  A Danger Zone volume. Its active children tagged Obstacles are the left, right, and top walls. The back wall object is inactive. Separate untagged danger faces also exist.
+
+Traversal practice deactivates every active object tagged Obstacles at the start of the flight. On Level 1 that removes the building and those three tagged danger walls. The scene asset is reloaded unchanged for the next flight. Roof and pass rewards then have nothing tagged to pay out. Progress reward, closing reward, stall penalty, and the terminal reward remain.
+
+Upright traversal, added for the latest run, ends the flight when the absolute roll passes 35 degrees. The outcome is recorded as tipped and the terminal reward is the crash reward, -100. A finish contact while tipped is also recorded as tipped. This rule runs only while traversal practice is on. The original Level 1 collision rules are unchanged.
+
+
+5. Earlier full-course measurements
+
+These flights still had the building and the normal crash rules. Progress is the fraction of the distance from the start pad to the finish pad. Height is the highest body position reached.
+
+Baseline, roof reward 15, SGD
+  ppo_updates_baseline_roof15.csv: 210 updates
+  training: 62 landings in 1,673 flights, mean progress 0.257, mean height 6.01
+  greedy exams: 0 landings in 51 flights, mean progress 0.000, mean height 2.80
+  sampled exams: 4 landings in 51 flights, mean progress 0.289, mean height 5.96
+
+Roof reward 0, short SGD run
+  12 updates
+  training: 3 landings in 99 flights, mean progress 0.262, mean height 5.86
+  Too short to decide whether the roof reward matters.
+
+Short Adam run, roof reward 15
+  8 updates
+  training: 0 landings in 64 flights, mean progress 0.280, mean height 6.26
+  The first-layer step was much larger than the SGD steps. Eight updates were not a matched comparison.
+
+Step 2 measurement run, SGD, label step2_metrics
+  73 updates in ppo_updates_step2_metrics.csv
+  training: 22 landings in 571 flights, mean progress 0.252, mean height 6.05
+  greedy exams: 0 of 17, mean progress 0.000, mean height 2.80
+  sampled exams: 2 of 17, mean progress 0.343, mean height 5.57
+  The policy probabilities barely moved. The frontier stayed Level 1.
+
+The first attempt at a 100-update Adam roof-15 versus roof-0 comparison did not finish. Play Focused paused the editor whenever Unity was covered. The roof-15 arm logged 16 updates. The file that was copied under the name ppo_pilot_step3_adam_roof15.json matched only the first of those updates, not the weights in memory. The roof-0 arm logged 1 update and 6 training flights. That file is not a roof comparison.
+
+The 16-update Adam roof-15 result was reproduced from ppo_pilot_step3_start.json and saved as ppo_run_step3_adam_roof15_rerun.json.
+  session 5defa9ea
+  start hash fdf11701a305cfd535c86dc6784d579b7ee8411e642208e2a9e6e5413f0a9672
+  weight hash e1fbaa3717b5598887e80235c89d7136bc690e714799c321c0d4528c68f89c57
+  16 updates, 2,150 decisions, Adam step 64
+  probe: 0.1213  0.1584  0.1202  0.2153  0.1570  0.2277
+  Training file for that rerun: 6 landings in 128 flights.
+  Frozen exam on 8 starts, greedy and sampled:
+    before, from the step-2 checkpoint: greedy 0/8, progress 0.026, height 2.82; sampled 1/8, progress 0.282, height 4.89
+    after: greedy 0/8, progress 0.136, height 3.99; sampled 0/8, progress 0.253, height 5.44
+  Greedy progress and height rose. Landings did not. The same full-course training was not extended.
+
+
+6. Launch practice
+
+Task: leave the pad, reach 3.5 m above it, and keep the absolute roll at or under 35 degrees. The flight ends on that success. Altitude is not rewarded again on the way up. Thrust is not forced. The original Level 1 scene remains the exam.
+
+Start: ppo_run_step3_adam_roof15_rerun.json
+Result: ppo_run_launch_a.json
+  weight hash 21ec169c9f41a91d8aa51fe78fac4f94e7c30e8bb08ee98b6124155fef6932cc
+  16 Adam updates, 1,005 decisions, Adam step 128
+  probe: 0.0944  0.1810  0.1062  0.1662  0.1944  0.2579
+  Turn without thrust fell from about 21.5 percent to 16.6 percent. Plain thrust rose from about 15.8 percent to 18.1 percent. Thrust plus positive turn rose from about 22.8 percent to 25.8 percent.
+
+Training file ppo_flights_launch_a.csv: 95 of 128 flights met the launch rule. Mean height 4.35 m, because the flight ends on the rule. Route progress stays 0. The early, middle, and late success rates were about 71, 79, and 72 percent. The CSV column named greedy is not a reliable greedy flag on this file: a launch-practice row was marked greedy even when the action was sampled.
+
+Greedy exam ppo_flights_launch_a_greedy.csv:
+  20 of 20 passed
+  mean and peak height 4.53 m
+  weight hash unchanged: 21ec169c9f41a91d8aa51fe78fac4f94e7c30e8bb08ee98b6124155fef6932cc
+  This cleared the launch gate of 18 of 20. It is not a Level 1 landing.
+
+
+7. Traversal with hazards off
+
+Task: launch and reach the finish pad. Hazards tagged Obstacles are off. Terminal success is contact with the finish. Progress shaping stays on. No thrust is forced.
+
+Start: ppo_run_launch_a.json
+Result: ppo_run_traverse_a.json
+  weight hash fe697e599f1379bef894dbe3e654e312c286cf70f84d56c59afe0d2d799cfeca
+  16 Adam updates, 3,128 decisions, Adam step 192
+  probe: 0.0841  0.1934  0.1012  0.1437  0.1966  0.2811
+
+Training: 22 landings in 128 flights, mean progress 0.415, mean height 8.08. The rate stayed near 17 percent across the block.
+
+Greedy exam: 0 of 20 landings. Every flight died at 31.6 percent of the course and 6.43 m. Hash unchanged. Gate of 16 of 20 was missed.
+
+
+8. Imitation of the pilot's own landings
+
+Ninety sampled flights from ppo_run_traverse_a.json produced 16 landings. Those 16 flights, 380 decisions, were saved in ppo_demos_traverse_a.json. The weights were not changed during collection. The action counts in that file are nearly spread out: turn_pos 95, thrust_turn_pos 74, thrust 55, thrust_turn_neg 54, coast 52, turn_neg 50. The most common action is only 25 percent of the decisions.
+
+A short imitation pass, 8 Adam steps at the normal learning rate, moved the actor's match on those decisions from 28.4 percent to 27.9 percent. The saved result of that pass is ppo_run_traverse_bc.json, hash 46b141912e0a0a7067fee097e75c8ea3fbabf61e990b00da8a21faf29aabcf92. Adam moments were cleared. Probe: 0.0845  0.1971  0.0973  0.1507  0.1936  0.2768.
+
+Sixteen more Adam updates from that file produced ppo_run_traverse_bc_ppo.json.
+  weight hash 134f0891b80a0fe4c8b7915ab3ca4772556e0468c2274ed2941cab1030b3694b
+  16 updates, 3,833 decisions, Adam step 64
+  probe: 0.0680  0.2040  0.0803  0.1196  0.2177  0.3104
+  Training: 18 landings in 128 flights, mean progress 0.496, mean height 8.83. Early 7 of 42, middle 4 of 42, late 7 of 44.
+  Greedy exam: 0 of 20. Nineteen flights died at 44.6 percent of the course and 6.43 m. One flight reached 56.7 percent and 8.82 m. Mean progress 0.452, mean height 6.55. Hash unchanged.
+
+A second imitation pass trained for 60 steps at learning rate 0.01, aiming for a 70 percent match. Match rose only from 28.4 percent to 33.4 percent. No checkpoint was saved. The following greedy line looked for ppo_run_traverse_bc2.json, did not find it, and stopped with "PPO stopped because the checkpoint did not restore." That message is the missing-file stop. ppo_run_traverse_a.json was not modified.
+
+The 16 landings do not share one action sequence the greedy policy can copy. Further imitation of that file was stopped.
+
+
+9. Upright traversal
+
+Same open course, with one added rule: absolute roll past 35 degrees ends the flight as a tip and pays -100. An upright finish still pays +100.
+
+Start: ppo_run_traverse_bc_ppo.json
+Result: ppo_run_traverse_upright.json
+  session 9e5b971d
+  start hash 134f0891b80a0fe4c8b7915ab3ca4772556e0468c2274ed2941cab1030b3694b
+  weight hash 251ae8058491156b13bab484421a68ddbd3429702db4b3815d5220ec1913df81
+  16 Adam updates, 2,255 decisions, Adam step 128
+  probe: 0.0704  0.2369  0.0681  0.0831  0.2474  0.2941
+
+Training: 4 upright landings in 128 flights, mean progress 0.224, mean height 9.40.
+  first third: 0 of 42, progress 0.187
+  middle third: 1 of 42, progress 0.191
+  last third: 3 of 44, progress 0.292
+Progress is lower than the previous traversal block because tipped flights now end at 35 degrees instead of flying on.
+
+Greedy exam ppo_flights_traverse_upright_greedy.csv:
+  0 of 20 landings
+  all 20 flights tipped at progress 0.081 and height 5.68
+  log text: "PPO greedy traversal check finished (traverse_upright_greedy). 0/20 landings, progress 0.081, height 5.68."
+  The exam did not train. Its job was to test the saved file. Learning had already happened in the 16 updates.
+
+This is the first block on the upright rule, and the only block in which upright landings increased from the start of the run to the end. The greedy action is still thrust while turning.
+
+
+10. Files worth keeping
+
+Do not treat ppo_pilot.json as a verified checkpoint. Restores and an ordinary Play or P press write it.
+Do not treat ppo_pilot_step3_adam_roof15.json as the 16-update Adam result. The reproduced file is ppo_run_step3_adam_roof15_rerun.json.
+
+Verified named checkpoints, oldest to newest:
+  ppo_pilot_step3_start.json
+    end of the step-2 measurement, start of the reproduced Adam run
+  ppo_run_step3_adam_roof15_rerun.json
+    16 Adam updates, roof reward 15
+  ppo_run_launch_a.json
+    launch practice, passed the 20-flight greedy launch exam
+  ppo_run_traverse_a.json
+    first hazards-off traversal
+  ppo_run_traverse_bc.json
+    weak imitation of 16 sampled landings
+  ppo_run_traverse_bc_ppo.json
+    16 further Adam updates after that imitation
+  ppo_run_traverse_upright.json
+    latest policy, upright rule, current file to continue from
+
+There is no ppo_run_traverse_bc2.json.
+
+
+11. What the numbers support next
+
+Continue upright traversal from ppo_run_traverse_upright.json for another 16 Adam updates, then run the same 20-flight greedy exam. The building stays off. The 35-degree end stays on. The landing count in the only upright block rose from none, to one, to three, and plain thrust is close behind the tipping action. That is one block of evidence, not a passed gate.
+
+The launch checkpoint can still pass its own exam. The original Level 1 scene, with the building, is still the exam for a real landing and has not been passed.

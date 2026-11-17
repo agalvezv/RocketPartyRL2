@@ -1,0 +1,9 @@
+baseline_roof15 roofRate=15
+flights 73 landings 5 {'training': 64, 'probe': 5, 'eval_greedy': 2, 'eval_sampled': 2}
+updates 8 KL 0.00000 clip 0.000 valueTarget -0.455
+maxY mean 5.60 peak 11.40 shapingRoof mean 11.06
+
+experiment_roof0 roofRate=0
+flights 69 landings 2 {'training': 64, 'probe': 1, 'eval_greedy': 2, 'eval_sampled': 2}
+updates 8 KL 0.00000 clip 0.000 valueTarget -0.561
+maxY mean 5.86 peak 12.00 shapingRoof mean 0.00

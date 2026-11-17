@@ -1,0 +1,292 @@
+RocketParty hop failures as of 17 November 2026, 01:56
+
+Project: c:\Projects\Unity\RocketPartyRL\RocketPartyRL
+Unity: 6000.3.27f1
+Company / product: DefaultCompany / RocketParty
+Saved runs, flight logs, and greedy traces: C:\Users\xande\AppData\LocalLow\DefaultCompany\RocketParty
+Active pilot: PpoRocketPilot on Assets\Prefab\PlayerRocket.prefab. UcbRocketPilot is on the same prefab and is disabled.
+Scene: Level 1. The scene file was not edited. Hop practice turns hazards off in memory and reloads the original scene for the next flight.
+
+This note covers the 8 m hop attempts and the later 4 m attempt that required the body top to be under the thrust ceiling. The earlier note PPO_results_2026-11-17.txt stops before these runs. Numbers below are from the flight CSVs, the greedy trace ppo_greedy_launch.csv, and the checkpoint sidecars.
+
+A greedy check is a frozen exam. The pilot takes its most likely action, the weights are not updated, and the checkpoint hash is compared before and after. Training flights sample actions and then update the network. Every run below restored ppo_run_upright_continue_a_2k.json and wrote a new file. That 2k file was not overwritten.
+
+
+1. The policy these attempts started from
+
+File: ppo_run_upright_continue_a_2k.json
+Bytes: 514120
+Written: 2026-11-17 00:36:56
+Session: cd1329ce
+Start hash: 251ae8058491156b13bab484421a68ddbd3429702db4b3815d5220ec1913df81
+Weight hash: 09b04d756421baf5426201d2b9d77f2159d2b005b6a667d697d92e6418ddc121
+Adam step: 188
+Probe, in action order coast, thrust, turn_neg, turn_pos, thrust_turn_neg, thrust_turn_pos:
+0.0558  0.3019  0.0553  0.0548  0.2544  0.2778
+
+Plain thrust is about 30 percent. Each thrust-and-turn action is about 25 to 28 percent. Coast and the plain turns are about 5 percent each.
+
+On the tight 4 m exam, hop_4m_tight_base, this policy arrived 20 of 20 times. The band was 3.5 to 4.5 m from the start pad, absolute roll at most 35 degrees, and both velocity components at most 3 m/s. There was no height limit. Every flight ended at progress 0.174, peak height 11.16 m, on the thrust ceiling, with the landing reward. The traced end of flight 20, age 10.66 s, was:
+
+  x -6.477, y 10.143, vx 2.592, vy -1.578, roll -20.80 degrees, body top 12.368 m, outcome hop
+
+That is 3.52 m toward the finish, still about 10 m up, rolled about 21 degrees, and slow enough to count. The body top is above 11 m, so thrust is masked in that state. The 8 m approach starts and the lower 4 m gate were both attempts to get past this high, slow drift. The tight 4 m file itself was not trained.
+
+
+2. How a hop is scored
+
+Distance is measured from the start pad along the course. On Level 1 the start pad is at x = -10 and the finish pad is at x = 10, so the course is 20 m and route progress is that distance divided by 20. The target point is the pad x plus the requested hop distance. A positive "past" value means the rocket has gone beyond the target.
+
+The flight ends as an arrival when past is inside plus or minus the window, the absolute roll is at most 35 degrees, and both vx and vy are at most 3 m/s. Crossing the far edge ends the flight as a miss. Roll past 35 degrees ends it as a tip. Both the miss and the tip use the crash reward, -100. An arrival uses the landing reward, +100. Empty fuel also ends the flight at -100. Hop practice does not promote the rocket to Level 2.
+
+The lower 4 m run added one more arrival condition: body top under 11 m. Body top is the collider's bounds.max.y. A state inside the window that is still too high, too fast, or too rolled does not end the flight. The rocket keeps flying until it meets every condition, leaves the far edge, tips, or runs out of fuel.
+
+Hazards tagged Obstacles are off for every hop, because hop practice forces the traversal-practice path. On Level 1 that removes Building_02 and the tagged danger walls. Untagged danger faces remain. Roof and pass rewards have nothing tagged to pay. Progress, closing, stall, and the terminal reward remain.
+
+Thrust masking, which matters for every failure below:
+  Above 1 m over the pad, thrust logits are reduced by 0.35 per extra meter.
+  Thrust, thrust_turn_neg, and thrust_turn_pos are removed once the body top reaches 11 m.
+  The observation's ceiling feature uses 12.5 as its reference, not 11.
+  The box collider is size (2, 2, 1.3) with center (0, 1, 0). Upright, the body top is about 2 m above the transform. A transform height of 10.14 m is a body top of about 12.4 m, which is already past the mask.
+
+
+3. Inspector values on the rocket
+
+These are the serialized values on PlayerRocket.prefab. Script defaults that differ are noted. UcbRocketPilot is disabled, so its emptyFuelReward of -80 and denseProgressRewardPerFraction of 25 were not used.
+
+Movement
+  thrust_strength: 1200
+  rotate_strength: 100
+  pilotRotationSpeedMultiplier: 0.4
+  movementMultiplier starts at 1
+
+  Pilot turn rate is 100 * 0.4 = 40 degrees per simulation second. Keyboard and gamepad rotation ignore the multiplier, so a hand turn at these values is 100 degrees per second. The script defaults are rotate_strength 1 and pilotRotationSpeedMultiplier 40. Those defaults would make a hand turn 1 degree per second. The prefab overrides both, so the hand turn is the faster one.
+
+  Thrust is AddRelativeForce(up * thrust_strength * movementMultiplier * Time.fixedDeltaTime) in Force mode, which multiplies by the fixed timestep again during integration. The fixed timestep was left at 0.02 s. Physics was not changed to chase these scores.
+
+Rigidbody
+  mass: 1
+  linear damping: 0.5
+  angular damping: 0.05
+  gravity on, kinematic off, discrete collision
+  constraints 56: position Z frozen, rotation X frozen, rotation Y frozen. Motion is in X and Y. Roll is about Z.
+
+ShipHud
+  maxFuel: 1
+  fuelLostPerSecond: 0.1
+  Continuous thrust empties the tank in 10 seconds. The script default for fuelLostPerSecond is 0.05. Level 1's Fuel object is inactive, so the tank is not refilled.
+
+CollisionHandler
+  crashseq_delay: 2 seconds
+  finishseq_delay: 1 second
+  emptyFuelSafeDelay: 30 seconds
+  A Finish contact is a landing in the collision script. The 35 degree rule, the speed limit, and the height limit are trainer rules. They are not in the collision script.
+
+PpoRocketPilot, enabled
+  decisionInterval: 0.25 seconds
+  trainingTimeScale: 10
+  discountPerSecond: 0.95
+  landingsBeforeAdvance: 3
+  laterLevelLandings: 4
+  landingReward: 100
+  crashReward: -100
+  emptyFuelReward: -100
+  denseProgressRewardPerFraction: 15
+  surviveReward: 0.1
+  stationaryPenalty: -0.25
+  inactivityGraceSeconds: 5 seconds
+  passObstacleReward: 25
+  roofClearReward: 15
+  diagnosticRunLabel: step2_metrics
+  roofRewardExperimentOff: off
+
+  Play with an empty batch queue starts SGD under the label step2_metrics and can write the live ppo_pilot.json. P holds training and can apply one extra optimizer step to that live file. Named run files are separate. The Game view is Play Focused, so training time pauses when Unity is not the front window.
+
+Project physics
+  gravity (0, -12, 0)
+  bounce threshold 2
+  solver iterations 6
+  fixed timestep 0.02 seconds
+  maximum allowed timestep 0.33333334 seconds
+
+Trainer constants that are not on the inspector
+  input 244, one hidden layer of 64 tanh units, 6 actions, model version 5, curriculum version 2
+  return scale 100
+  learning rate 0.0003
+  Adam beta1 0.9, beta2 0.999, epsilon 1e-8
+  Adam is used only when the batch request sets useAdam. These runs all set it.
+  4 epochs per update, so one update advances the Adam step by 4
+  clip epsilon 0.2, value coefficient 0.5, entropy coefficient 0.02, GAE lambda 0.95
+  gradient clip 0.5
+  rollout ends after 8 episodes or 512 decisions
+  trainer speed cap 22 m/s
+  hop speed limit 3 m/s, separate from that cap
+  launch clearance 3.5 m, maximum absolute roll 35 degrees
+
+
+4. Eight meters from the pad
+
+Task: 8 m toward the finish, within 1.5 m, so the success band is 6.5 to 9.5 m along the course. Roll at most 35 degrees. Horizontal and vertical speed at most 3 m/s. Start on the pad. No height requirement. Restore the 2k checkpoint. Adam. Hazards off.
+
+Frozen exam, hop_8m_base, ppo_flights_hop_8m_base.csv
+  0 of 20 arrivals
+  0 fuel-empty
+  20 of 20 reached the thrust ceiling
+  progress 0.468 on every flight, peak height 11.16 m on every flight
+  terminal -100 on every flight
+  weight hash unchanged: 09b04d75...
+
+The trace ends at age 12.36 s for 19 flights, and 14.44 s for the first. The repeated end state is:
+
+  x -0.498, y 2.960, vx 7.242, vy 1.842, roll -20.80 degrees, body top 5.185 m, outcome missed
+
+That is 9.50 m along the course, the far edge of the 6.5 to 9.5 m band, at 7.2 m/s forward. The ship climbed to 11.16 m, then crossed the whole band without ever being upright and under 3 m/s at the same time. The miss is the far-edge rule, not a tip and not an empty tank. Roll at the end is still about 21 degrees.
+
+Training, because the exam missed. Label hop_8m_a. About 2,000 decisions.
+  File: ppo_run_hop_8m_a.json, 514402 bytes, written 2026-11-17 01:17:54
+  Session 31b8ac03
+  Start hash matches the 2k file
+  Weight hash: 1fccf52f5ef0952095f719f2031caf665511254cf35e77187c50750943dc54ad
+  12 updates, 2,087 decisions, Adam step 236
+  Probe: 0.0535  0.3229  0.0534  0.0442  0.2524  0.2736
+  Plain thrust rose from 0.302 to 0.323. The action ordering did not change.
+
+Training file ppo_flights_hop_8m_a.csv: 4 arrivals in 96 flights. Four other flights ended on empty fuel. Mean progress 0.166, mean peak height 10.84 m. Forty-eight flights touched the thrust ceiling.
+
+Greedy exam of that file, ppo_flights_hop_8m_a_greedy.csv
+  0 of 20 arrivals
+  20 of 20 empty fuel
+  20 of 20 touched the thrust ceiling
+  mean progress 0.316, which is about 6.3 m, just short of the 6.5 m near edge
+  peak height 11.16 m on every flight
+
+The trace ages are about 19.5 to 21.6 s. A typical end, flight 20, is:
+
+  x -3.395, y 3.200, vx 4.615, vy -3.288, roll -20.80 degrees, body top 5.424 m, outcome empty fuel
+
+That is about 6.6 m along, inside the band, but faster than 3 m/s, with the tank already empty. Flight 1 got farther: x -0.665, progress 0.464, vx 2.825, vy -4.965, still empty fuel. Horizontal speed was under the limit and vertical speed was not. Flight 7 never left the pad and ran out of fuel at progress 0. The training replaced a fast crossing of the band with a hover that dies of fuel around the near edge.
+
+
+5. Eight meters from the measured 4 m arrival
+
+The tight 4 m exam had arrived, so the next practice started in the air instead of on the pad. The same 8 m band, 6.5 to 9.5 m, and the same 35 degree and 3 m/s limits. Each flight, including training flights, was placed on one of 20 fixed poses before the hop check. Pose 0 is the measured end of the tight exam. The others are nearby upright, slow states, spread from 3.2 to 4.2 m along, height 8.8 to 11.0 m, absolute roll at most 28 degrees, and speed at most about 2.9 m/s. Absolute x is the start pad x plus the along distance. These poses are behind the 6.5 m near edge, so they are not already successes.
+
+Most of those poses put the body top above 11 m. At pose 0 the trace shows body top 12.365 m and thrust_masked 1, so the first decision can only coast or turn.
+
+Frozen exam of the 2k policy, hop_8m_approach_base
+  1 of 20 arrivals
+  1 fuel-empty
+  2 touched the thrust ceiling
+  mean progress 0.460, mean peak height 10.17 m
+  weight hash unchanged
+
+Eighteen flights are the same kind of miss. They end in about 1.7 to 2.1 s at progress 0.467 to 0.475, x about -0.4 to -0.5, which is the far edge again. Forward speed is about 6 to 8 m/s. The height has fallen from the start height to roughly 2 to 7 m. Roll is still the roll they were given at the start. Outcome missed. They coast while thrust is masked, fall under 11 m, then thrust while still rolled, and the tilted thrust accelerates them through the band.
+
+The one arrival is trace flight 16, age 2.18 s:
+
+  start of that flight: x -6.200, y 9.200, vx 1.500, vy -1.400, roll -10.00 degrees, body top 11.343 m
+  end: x -0.571, y 7.969, vx 2.991, vy -2.118, roll 0.40 degrees, body top 9.976 m, outcome hop
+
+The actions were coast, coast, thrust, thrust, thrust, thrust, one turn_neg, then coast. The single turn leveled the milder -10 degree start, and forward speed finished just under 3 m/s. The CSV start_index on that row is 7. For these exams the CSV start_index is the flight counter divided by two, not the pose-table index. The trace is the record of the pose that was actually applied.
+
+One other flight, trace flight 9, ran out of fuel at progress 0.237 after flying backward to x -45.9.
+
+Training, one block of 2,000 decisions, because 1 of 20 is not a pass. Label hop_8m_approach_a. Same poses on the training flights.
+  File: ppo_run_hop_8m_approach_a.json, 514190 bytes, written 2026-11-17 01:40:30
+  Session cd35296e
+  Start hash matches the 2k file
+  Weight hash: 06350e122b6543bd444acdb8448f8d9bb33aeda184b509c8edf5488c48534774
+  29 updates, 2,000 decisions, Adam step 304
+  Probe: 0.3083  0.0000  0.4730  0.2187  0.0000  0.0000
+
+At the saved probe state, thrust and both thrust-and-turn actions are 0. Coast is 0.308, turn_neg is 0.473, and turn_pos is 0.219. The short airborne episodes produced many more updates per 2,000 decisions than the pad run did: 29 updates here, 12 updates on the pad run.
+
+Training file ppo_flights_hop_8m_approach_a.csv: 42 arrivals in 232 flights, no fuel-empty endings, 28 flights touched the thrust ceiling. Mean progress 0.335, mean peak height 10.33 m. Those 42 arrivals were sampled flights. The greedy policy did not keep them.
+
+Greedy exam, ppo_flights_hop_8m_approach_a_greedy.csv
+  0 of 20 arrivals
+  0 fuel-empty
+  1 touched the thrust ceiling
+  mean progress 0.253, mean peak height 10.11 m
+  terminal -100 on every flight
+
+The trace outcome on all 20 is tipped. Flight 1 ends at age 1.42 s:
+
+  x -5.557, y 6.989, vx -4.024, vy 3.071, roll 35.20 degrees, body top 9.199 m, outcome tipped
+
+The first decision is taken with thrust masked. The greedy action is turn_neg. The turn is held as the ship falls, roll passes through upright, and the 35 degree rule ends the flight around 5 m along, still short of the 6.5 m near edge. Once the body top drops under 11 m the policy does use thrust again, usually thrust_turn_neg, which continues the roll into the tip. The exam before training reached the far edge. The exam after training dies in about a second and a half.
+
+
+6. Four meters with the body top under 11 m
+
+Task: the same 3.5 to 4.5 m band the 2k policy had already passed, plus body top under 11 m at the moment it counts. Roll at most 35 degrees. Both speeds at most 3 m/s. Start on the pad. No approach poses. The point of the height rule is that the tight 4 m arrival sits on the thrust ceiling, rolled about 21 degrees, and is a poor state to start another hop from.
+
+Frozen exam of the 2k policy, hop_4m_low_base
+  0 of 20 arrivals
+  0 fuel-empty
+  20 of 20 reached the thrust ceiling
+  progress 0.225 and peak height 11.16 m on every flight
+  terminal -100 on every flight
+  weight hash unchanged
+
+The flights match each other. The traced end, age 11.10 s, is:
+
+  x -5.459, y 8.401, vx 2.078, vy -5.978, roll -20.80 degrees, body top 10.626 m, outcome missed
+
+That is 4.54 m along, just past the 4.5 m far edge. Horizontal speed is under 3 m/s. Vertical speed is about 6 m/s downward. Body top has fallen under 11 m, but the far-edge rule has already fired. Peak height 11.16 m is earlier in the flight: the same high drift that passed the tight exam at 3.52 m and body top 12.37 m. Without the height rule that earlier moment was an arrival and the flight stopped. With the height rule the flight continues, drops, and leaves the band while falling too fast. The controlled moment and the under-ceiling moment do not overlap.
+
+Training was one Adam update, not another 2,000-decision block. The longer hop updates had replaced behavior the greedy policy already had. Label hop_4m_low_a.
+  File: ppo_run_hop_4m_low_a.json, 514328 bytes, written 2026-11-17 01:54:42
+  Session 510dad94
+  Start hash matches the 2k file
+  Weight hash: 88e98fee1ebe321102eb855e97e836f7ca799fad552c9b7c5d6d534e7ebd9bfb
+  1 update, 131 decisions, 8 flights, Adam step 192
+  Probe: 0.0558  0.3033  0.0558  0.0543  0.2535  0.2774
+
+Thrust moved from 0.3019 to 0.3033. The other five probabilities moved by less than 0.001.
+
+Training file ppo_flights_hop_4m_low_a.csv: 1 arrival in 8 flights. That arrival reached progress 0.177 and peak height 8.71 m, with the landing reward, so a sampled flight can satisfy the height rule inside the band. The other seven took the miss reward. Two of the eight touched the thrust ceiling.
+
+Greedy exam, ppo_flights_hop_4m_low_a_greedy.csv
+  0 of 20 arrivals
+  0 fuel-empty
+  20 of 20 reached the thrust ceiling
+  progress 0.225 and peak height 11.16 m on every flight
+
+Flight 20 of the trace ends at the same state as the exam before the update: age 11.10 s, x -5.459, y 8.401, vx 2.078, vy -5.978, roll -20.80, body top 10.626, outcome missed. Flight 1 is the same miss a little later, age 13.18 s, vertical speed -6.04. One update did not move the greedy flights off the high drift.
+
+
+7. What the three failures have in common
+
+The 2k policy can put the rocket into the requested band. From the pad it reaches the far edge of the 8 m band at about 7 m/s, and it reaches the near edge of the tight 4 m band while slow, high, and rolled about 21 degrees. From the airborne 4 m poses it again reaches the far edge of the 8 m band, usually at 6 to 8 m/s. An arrival requires the slow, upright state and the position to be true at the same time. On these exams they are not.
+
+The updates did not close that gap.
+  The pad 8 m block, 12 updates, changed a fast crossing into a fuel-empty hover around 6.3 m.
+  The airborne 8 m block, 29 updates, changed a far-edge crossing into a held turn that tips in about 1.4 s.
+  The single low-4 m update left the greedy flights on the same miss as the exam before it. Sampled flights found one legal arrival. The greedy policy did not.
+
+Adam, the learning rate 0.0003, the entropy coefficient 0.02, the reward values, and the 35 degree and 3 m/s limits were the same on all three. The building stayed off. Level 2 was not loaded. No demonstration file was trained into these checkpoints.
+
+
+8. Files
+
+Keep, and do not overwrite:
+  ppo_run_launch_a.json
+  ppo_run_traverse_a.json
+  ppo_run_traverse_bc_ppo.json
+  ppo_run_traverse_upright.json
+  ppo_run_upright_continue_a_2k.json, the policy these exams restored
+
+Failed hop results, kept as records, not as the next start:
+  ppo_run_hop_8m_a.json, hash 1fccf52f..., Adam step 236
+  ppo_run_hop_8m_approach_a.json, hash 06350e12..., Adam step 304
+  ppo_run_hop_4m_low_a.json, hash 88e98fee..., Adam step 192
+
+Flight logs:
+  ppo_flights_hop_8m_base.csv, ppo_flights_hop_8m_a.csv, ppo_flights_hop_8m_a_greedy.csv
+  ppo_flights_hop_8m_approach_base.csv, ppo_flights_hop_8m_approach_a.csv, ppo_flights_hop_8m_approach_a_greedy.csv
+  ppo_flights_hop_4m_low_base.csv, ppo_flights_hop_4m_low_a.csv, ppo_flights_hop_4m_low_a_greedy.csv
+  ppo_flights_hop_4m_tight_base.csv, the 20 of 20 high arrival that the lower gate refused
+
+Greedy traces, including the end row after the six-second trace window: ppo_greedy_launch.csv
+The batch queue was empty when this note was written.

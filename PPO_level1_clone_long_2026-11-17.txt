@@ -1,0 +1,207 @@
+RocketParty PPO — one-flight Level 1 clone, longer fit
+Date: 2026-11-17
+Result: unsuccessful. Actor match rose from 12.5% to 62.5% and then the preferred-action count stopped rising. The frozen exam of the original Level 1 scene landed 0/20.
+
+This note is a handoff. It describes what was stored, what was trained, and what the exam did. It does not choose the next experiment.
+
+
+1. Where the files are
+
+Persistent folder:
+C:\Users\xande\AppData\LocalLow\DefaultCompany\RocketParty
+
+All PPO model JSON and both demonstration JSON files were copied, byte for byte, into one file:
+
+ppo_store.json
+version 1
+about 10,070,517 bytes after this run
+25 entries
+
+Each entry is {"name": "<former file name>", "body": "<original JSON text>"}.
+The trainer reads and writes those bodies through Assets\Scripts\PpoStore.cs (Newtonsoft.Json).
+PpoRocketPilot no longer reads or writes loose checkpoint JSON. A restore copies one stored body onto the stored ppo_pilot.json entry. A save replaces that entry and writes the whole store.
+
+Entries that were in the store before this run (22), including the protected history:
+ppo_demos_level1_ep2.json
+ppo_demos_traverse_a.json
+ppo_pilot.json
+ppo_pilot_ab_t0_level1.json
+ppo_pilot_step3_adam_roof15.json
+ppo_pilot_step3_start.json
+ppo_run_hop_4m_low_a.json
+ppo_run_hop_8m_a.json
+ppo_run_hop_8m_approach_a.json
+ppo_run_hop_a.json
+ppo_run_launch_a.json
+ppo_run_level1_clone_a.json
+ppo_run_step3_adam_roof15_rerun.json
+ppo_run_traverse_a.json
+ppo_run_traverse_bc.json
+ppo_run_traverse_bc_ppo.json
+ppo_run_traverse_upright.json
+ppo_run_upright_continue_a_10k.json
+ppo_run_upright_continue_a_2k.json
+ppo_run_upright_continue_a_4k.json
+ppo_run_upright_continue_a_6k.json
+ppo_run_upright_continue_a_8k.json
+
+This run added:
+ppo_run_level1_clone_long.json
+ppo_run_level1_clone_long.json.txt
+and refreshed the stored ppo_pilot.json plus its note.
+
+Deleted after the store was checked against the original file text:
+the 22 loose JSON files above, every ppo_*.json.bak, and every loose ppo_*.json.txt sidecar.
+
+Still loose, because the scripts that use them were not pointed at the store:
+ppo_human_demos.jsonl (5,625,562 bytes, human recordings, session e62e51a6 is the cloning source)
+ppo_flights_*.csv and ppo_updates_*.csv
+ppo_greedy_launch.csv
+ppo_update_count.txt
+ucb_pilot_training.json (UCB pilot, not this PPO run)
+
+The 2,000-update checkpoint inside the store was compared after the run.
+Name: ppo_run_upright_continue_a_2k.json
+Body length: 514,120 characters, same as the old file
+SHA256 of that UTF-8 body: db483fb9df004ed937f97b816558be08685191677f54e4e399e2a2197e01431a
+Weight hash inside the body: 09b04d756421baf5426201d2b9d77f2159d2b005b6a667d697d92e6418ddc121
+It was not overwritten.
+
+
+2. What this fit was allowed to use
+
+One successful human landing.
+Session e62e51a6, Level 1, episode 2.
+Script revision of that recording: 2026-11-17-human-demo-success.
+Thrust during the recording and during this exam: 1000.
+The 2,000-update policy that supplied the starting weights was trained earlier at thrust 1200.
+Decision interval 0.25 s. Fixed physics step 0.02 s.
+Pilot turn 40 deg/s (rotate_strength 100 times pilotRotationSpeedMultiplier 0.4).
+Observation width 244. Schema version 1. Layout: 9 ship, 8 level bits, 16 obstacles times 14, 3 fuel.
+Actions, in probe order: coast, thrust, turn_neg, turn_pos, thrust_turn_neg, thrust_turn_pos.
+Label is the executed action after the thrust mask. In this flight, requested and executed matched on every kept step.
+
+The flight as recorded was 25 steps and about 6.5 s, and it used all six actions.
+Step 1 was dropped because its fuel observation is 0, sampled before ShipHud is ready.
+24 steps remained. First kept fuel observation is 1. Last kept fuel observation is 0.610.
+Kept action counts: coast 6, thrust 4, turn_neg 2, turn_pos 1, thrust_turn_neg 7, thrust_turn_pos 4.
+Kept action sequence:
+coast, thrust_turn_pos, thrust_turn_pos, thrust_turn_pos, thrust_turn_pos, coast,
+thrust, thrust, coast, coast, thrust, thrust_turn_neg, turn_neg, turn_neg,
+thrust_turn_neg, thrust_turn_neg, thrust_turn_neg, thrust_turn_neg, thrust_turn_neg, thrust_turn_neg,
+thrust, coast, coast, turn_pos.
+
+None of the 15 thrust-bearing actions were taken while the hard ceiling mask was on.
+Pivot height on the kept steps runs from 0.36 m to 6.06 m.
+Body-top clearance below 12.5 m on those steps runs from 3.28 m to 8.94 m, so the body top stays under 11 m.
+The soft altitude penalty still subtracts (height - 1) * 0.35 from the three thrust logits above 1 m. At 6.06 m that penalty is about 1.77 logits.
+
+Other Level 1 landings were not included. Levels 2–8 were not included.
+The old 16-flight file ppo_demos_traverse_a.json was stored and was not trained on.
+The steps were not written into the PPO rollout buffer.
+No invented log-probability was fed to a PPO update.
+The value head had no cloning target. wValue and bValue were not stepped by this loss.
+
+
+3. Network and update
+
+Start weights: stored ppo_run_upright_continue_a_2k.json.
+On load, the startup log said "PPO Adam restored. Step 188." That line is from OnEnable, before the cloning routine.
+The cloning routine then calls ClearAdam(), so the 333 passes below used fresh Adam moments, not step 188.
+After a successful imitation, OnEnable calls ClearAdam() again and then saves.
+The saved clone therefore has adamStep 0. That zero is the cleanup after the fit, not a sign that the passes did not run.
+
+Loss: mean cross-entropy on the recorded action.
+Forward pass is the same one used in flight, including MaskThrust.
+Gradient is the usual softmax gradient (probability minus the indicator) through the action layer and the tanh hidden layer.
+Hidden size 64. Learn rate 0.0003. Adam beta1 0.9, beta2 0.999, epsilon 1e-8.
+Gradient clip 0.5, applied separately to the hidden layer and to the action layer.
+Full batch of all 24 steps each pass. No minibatch.
+Target was 90% argmax match, or 800 passes, or 160 passes with no new high in the argmax match.
+Match is the fraction of the 24 steps whose greedy action equals the recorded action.
+Mean log probability is the average of log(probability of the recorded action).
+
+Run label level1_clone_long.
+Session 7c0d08b0.
+Saved name inside the store: ppo_run_level1_clone_long.json (340,910 characters).
+Start hash 09b04d756421baf5426201d2b9d77f2159d2b005b6a667d697d92e6418ddc121.
+Weight hash c164161837d15baf7ae4f96d0618761710dfce7fb3f0eac49cd03f492926ddf4.
+Weights stayed finite. Reload probe gap was 0.0000.
+
+
+4. Fit curve
+
+Pass 0, before any cloning step: argmax match 12.5% (3 of 24). Mean log probability -1.703.
+Uniform over 6 actions would be about -1.792, so the start was near indifferent.
+
+Pass 40: match 37.5%. Mean log probability -1.579. Grad norms 0.245 hidden, 0.267 action.
+Pass 80: match 33.3%. Mean log probability -1.492. Grad norms 0.211, 0.188.
+Pass 120: match 54.2%. Mean log probability -1.421. Grad norms 0.199, 0.155.
+Pass 160: match 54.2%. Mean log probability -1.351. Grad norms 0.197, 0.157.
+Pass 200: match 62.5%. Mean log probability -1.279. Grad norms 0.192, 0.161.
+Pass 240: match 62.5%. Mean log probability -1.207. Grad norms 0.181, 0.159.
+Pass 280: match 62.5%. Mean log probability -1.139. Grad norms 0.168, 0.153.
+Pass 320: match 62.5%. Mean log probability -1.077. Grad norms 0.154, 0.144.
+Pass 333: match 62.5% (15 of 24). Mean log probability -1.058. Grad norms 0.150, 0.141.
+
+The run logged "PPO one-flight fit plateaued at 62.5% for 160 passes" and stopped.
+The argmax count had been stuck at 15 of 24 since around pass 173.
+The mean log probability was still rising at the stop, from -1.279 at pass 200 to -1.058 at pass 333.
+The stop rule watches the preferred-action count, not the loss.
+Gradient norms stayed finite and were shrinking.
+
+Final log line:
+PPO imitation on 1 landings, 24 decisions, 333 passes at rate 0.0003.
+Actor match 12.5% to 62.5%. Mean log probability -1.703 to -1.058.
+Probe on the first kept observation: 0.1983 0.1875 0.0169 0.0259 0.0626 0.5088.
+That order is coast, thrust, turn_neg, turn_pos, thrust_turn_neg, thrust_turn_pos.
+The first kept label is coast. The probe's largest probability is thrust_turn_pos at 0.5088.
+
+Earlier short fit, for comparison, same 24 steps, same rate, stopped at 80 passes by the old cap:
+match 12.5% to 33.3%, mean log probability -1.703 to -1.492.
+That file remains in the store as ppo_run_level1_clone_a.json, hash f2eb449fce46bf856627a6c2316a4edf73d1adec347f87eefde4d1960642ed49.
+Its greedy exam was 0/20, route progress 0.000, mean height 6.09, the same crash at 2.52 s on every flight.
+
+
+5. Frozen exam
+
+File: stored ppo_run_level1_clone_long.json.
+Hash at the start and at the end: c164161837d15baf7ae4f96d0618761710dfce7fb3f0eac49cd03f492926ddf4.
+Scene: original Level 1. Hazards left on. No hop gate. No 35 degree cutoff. No approach poses. No launch offset.
+Greedy action every flight. 20 flights from the pad. A flight still airborne at 30 s would have been counted as a miss. None lasted that long.
+Thrust 1000. Time scale was the normal training scale. Physics step unchanged.
+CSV: ppo_flights_level1_clone_long_exam.csv. All 20 rows are greedy=1. No sampled flights.
+
+Result: 0/20 landings. Mean route progress 0.331. Mean height 5.90.
+Route progress 0.331 is about 6.6 m along the 20 m Level 1 course.
+Every flight was the same crash:
+age 2.04 s
+landed 0
+fuel empty 0
+at thrust ceiling 0
+route_progress 0.331
+max_y 5.90
+progress reward about 4.96
+roof reward 15.00
+pass 0
+closing about 0.69
+stall 0
+terminal -100
+kind eval_greedy
+
+The human landing being copied lasts about 6.5 s and reaches the finish.
+This greedy policy leaves the pad, climbs to about 5.9, gets partway along the course, and crashes at 2.04 s.
+It does not show the demonstrated steering through the level.
+
+
+6. Facts a later reader should not have to rediscover
+
+The loss moved the right way: match 3/24 to 15/24, mean log probability -1.703 to -1.058, gradients finite.
+The preferred-action count stopped at 62.5% while the log probability was still improving.
+The exam of that stopped checkpoint is 0/20 on the original scene.
+The starting 2,000-update file is unchanged and lives only inside ppo_store.json.
+Thrust for this demo and this exam is 1000. The starting weights were learned at 1200.
+The value head was not a cloning target.
+Other landings and levels were not added.
+The learning rate was not raised.
+No PPO update was run on these human actions.
