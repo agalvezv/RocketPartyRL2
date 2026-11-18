@@ -72,6 +72,17 @@ public class RocketAgent : Agent
     int prevRotate;
     bool hadEpisode;
     bool episodeFinished;
+    float episodeBeganAt;
+
+    public struct EpisodeReport
+    {
+        public string Outcome;
+        public float FuelLeft;
+        public float Seconds;
+        public string CrashCause;
+    }
+
+    public event System.Action<EpisodeReport> EpisodeReported;
 
     public override void Initialize()
     {
@@ -198,6 +209,7 @@ public class RocketAgent : Agent
         prevThrust = 0;
         prevRotate = 0;
         lastPhi = Potential();
+        episodeBeganAt = Time.fixedTime;
     }
 
     Pose ChooseSpawn()
@@ -255,6 +267,14 @@ public class RocketAgent : Agent
         {
             stats.Add("Rocket/" + name, name == outcome ? 1f : 0f);
         }
+
+        EpisodeReported?.Invoke(new EpisodeReport
+        {
+            Outcome = outcome,
+            FuelLeft = hud.FuelFraction,
+            Seconds = Time.fixedTime - episodeBeganAt,
+            CrashCause = outcome == "Crashed" ? handler.LastCause : ""
+        });
     }
 
     // ---------------------------------------------------------------- actions
