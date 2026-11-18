@@ -19,14 +19,20 @@ public class Shifter : MonoBehaviour
         startPosition = transform.position;
     }
 
-    void Update()
+    public void ResetState()
+    {
+        traveled = 0f;
+        transform.position = startPosition;
+    }
+
+    void FixedUpdate()
     {
         if (moveAxis.sqrMagnitude < Mathf.Epsilon || distance <= 0f)
         {
             return;
         }
 
-        traveled += speed * Time.deltaTime;
+        traveled += speed * Time.fixedDeltaTime;
         float offset = Mathf.PingPong(traveled, distance);
         transform.position = startPosition + moveAxis.normalized * offset;
     }

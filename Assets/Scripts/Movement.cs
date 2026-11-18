@@ -18,6 +18,26 @@ public class Movement : MonoBehaviour
 
     [SerializeField] ParticleSystem right_thrustervfx;
 
+    [Header("Training")]
+    public bool agentControlled;
+    public bool AgentThrust { get; set; }
+    public int AgentRotate { get; set; }
+
+    float boostDuration = 1f;
+    public float BoostFraction => boostTimeRemaining <= 0f ? 0f : boostTimeRemaining / Mathf.Max(0.01f, boostDuration);
+
+    bool ThrustHeld() => agentControlled ? AgentThrust : thrust.IsPressed();
+    float RotationInput() => agentControlled ? AgentRotate : rotation.ReadValue<float>();
+
+    public void ResetState()
+    {
+        movementMultiplier = 1f;
+        boostTimeRemaining = 0f;
+        SpeedBoostsTaken = 0;
+        RestoreJetColor();
+        AgentThrust = false;
+        AgentRotate = 0;
+    }
 
     //[SerializeField] AudioSource fly_sound;
     AudioSource audioSource;
@@ -54,7 +74,7 @@ public class Movement : MonoBehaviour
             return false;
         }
 
-        return thrust.IsPressed();
+        return ThrustHeld();
     }
 
     public int SpeedBoostsTaken { get; private set; }
@@ -64,6 +84,7 @@ public class Movement : MonoBehaviour
         SpeedBoostsTaken++;
         movementMultiplier = multiplier;
         boostTimeRemaining = duration;
+        boostDuration = duration;
         SetJetBoostColor();
     }
 
@@ -185,7 +206,7 @@ public class Movement : MonoBehaviour
 
     private void PlayerThrust()
     {
-        bool thrusting = thrust.IsPressed();
+        bool thrusting = ThrustHeld();
         if (thrusting)
         {
             main_thrustervfx.Play();
@@ -205,7 +226,7 @@ public class Movement : MonoBehaviour
 
     private void PlayerRotation()
     {
-        float rotationInput = rotation.ReadValue<float>();
+        float rotationInput = RotationInput();
         if (rotationInput < 0)
         {
             RotateSteppedSequence(rotate_strength, right_thrustervfx, left_thrustervfx);
@@ -225,8 +246,10 @@ public class Movement : MonoBehaviour
     private void RotatePush(float rotate_power)
     {
         player_rb.freezeRotation = true;
-        transform.Rotate((Vector3.forward) * rotate_power * Time.fixedDeltaTime);
-        player_rb.freezeRotation = false;
+        transform.Rotate(Vector3.forward * rotate_power * Time.fixedDeltaTime);
+        player_rb.constraints = RigidbodyConstraints.FreezePositionZ
+                              | RigidbodyConstraints.FreezeRotationX
+                              | RigidbodyConstraints.FreezeRotationY;
     }
 
     private void RotateSteppedSequence(float rotate_direction, ParticleSystem activeThruster, ParticleSystem shutThruster)

@@ -36,6 +36,27 @@ public class CollisionHandler : MonoBehaviour
 
     readonly HashSet<Collider> safeContacts = new HashSet<Collider>();
 
+    public enum Outcome { Crash, Landed }
+    public static bool TrainingMode;
+    public event System.Action<Outcome> Ended;
+    public string LastCause { get; private set; } = "";
+    float contactsIgnoredUntil;
+
+    public void ResetForEpisode()
+    {
+        CancelInvoke();
+        playerControllable = true;
+        isCollidable = true;
+        fuelDepleted = false;
+        safeContacts.Clear();
+        contactsIgnoredUntil = Time.fixedTime + 3f * Time.fixedDeltaTime;
+
+        Movement m = GetComponent<Movement>();
+        if (m != null) m.enabled = true;
+        BoxCollider b = GetComponent<BoxCollider>();
+        if (b != null) b.enabled = true;
+    }
+
     void Start()
     {
         audioSource = GetComponent<AudioSource>();
@@ -56,6 +77,9 @@ public class CollisionHandler : MonoBehaviour
 
     private void OnCollisionEnter(Collision other)
     {
+        if (Time.fixedTime < contactsIgnoredUntil) return;
+        LastCause = other.gameObject.name;
+
         if (IsSafeZone(other.transform))
         {
             safeContacts.Add(other.collider);
@@ -121,6 +145,9 @@ public class CollisionHandler : MonoBehaviour
 
     public void StartCrashSequence()
     {
+        if (Time.fixedTime < contactsIgnoredUntil) return;
+        LastCause = "KillVolumeOrProjectile";
+
         if (!playerControllable || !isCollidable)
         {
             return;
@@ -172,6 +199,14 @@ public class CollisionHandler : MonoBehaviour
 
     void FinishCrash()
     {
+        if (TrainingMode)
+        {
+            CancelInvoke(nameof(CrashFromEmptyFuel));
+            playerControllable = false;
+            Ended?.Invoke(Outcome.Crash);
+            return;
+        }
+
         CancelInvoke(nameof(CrashFromEmptyFuel));
         audioSource.Stop();
         playerControllable = false;
@@ -252,6 +287,13 @@ public class CollisionHandler : MonoBehaviour
 
     void FinishSequence()
     {
+        if (TrainingMode)
+        {
+            playerControllable = false;
+            Ended?.Invoke(Outcome.Landed);
+            return;
+        }
+
         // Prevent additional collision sequences.
         playerControllable = false;
 
@@ -285,6 +327,8 @@ public class CollisionHandler : MonoBehaviour
 
     private void RespondToDebugKeys()
     {
+        if (TrainingMode || Keyboard.current == null) return;
+
         if(Keyboard.current.cKey.wasPressedThisFrame)
         {
             NextLevel();

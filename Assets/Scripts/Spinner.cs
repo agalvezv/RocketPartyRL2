@@ -17,16 +17,16 @@ public class Spinner : MonoBehaviour
     }
 
     // Update is called once per frame
-    void Update()
+    void FixedUpdate()
     {
         RotateObject();
     }
 
     void RotateObject()
     {
-        float x_rotation_speed = x_rot_modifier * Time.deltaTime;
-        float y_rotation_speed = y_rot_modifier * Time.deltaTime;
-        float z_rotation_speed = z_rot_modifier * Time.deltaTime;
+        float x_rotation_speed = x_rot_modifier * Time.fixedDeltaTime;
+        float y_rotation_speed = y_rot_modifier * Time.fixedDeltaTime;
+        float z_rotation_speed = z_rot_modifier * Time.fixedDeltaTime;
 
         transform.Rotate(x_rotation_speed, y_rotation_speed, z_rotation_speed);
 

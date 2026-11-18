@@ -15,6 +15,8 @@ public class ShipHud : MonoBehaviour
     [Tooltip("Fuel removed each second while thrust is held.")]
     [SerializeField] float fuelLostPerSecond = 0.05f;
 
+    [SerializeField] bool buildHud = true;
+
     const float FillMinX = 467f / 2054f;
     const float FillMaxX = 1907f / 2054f;
     const float FillMinY = 140f / 392f;
@@ -29,11 +31,22 @@ public class ShipHud : MonoBehaviour
     void Awake()
     {
         fuel = Mathf.Max(0f, maxFuel);
-        BuildHud();
+        if (buildHud) BuildHud();
         RefreshFuel();
     }
 
-    void Update()
+    public void ResetForEpisode()
+    {
+        fuel = Mathf.Max(0f, maxFuel);
+        fuelActive = true;
+        RefreshFuel();
+        if (healthImage != null && healthFull != null)
+        {
+            healthImage.sprite = healthFull;
+        }
+    }
+
+    void FixedUpdate()
     {
         if (!fuelActive || fuel <= 0f || fuelLostPerSecond <= 0f)
         {
@@ -46,7 +59,7 @@ public class ShipHud : MonoBehaviour
             return;
         }
 
-        fuel -= fuelLostPerSecond * Time.deltaTime;
+        fuel -= fuelLostPerSecond * Time.fixedDeltaTime;
         if (fuel > 0f)
         {
             RefreshFuel();
