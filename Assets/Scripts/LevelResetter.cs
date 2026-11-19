@@ -76,8 +76,15 @@ public class LevelResetter : MonoBehaviour
             }
         }
 
-        foreach (Shifter s in shifters) if (s != null) s.ResetState();
-        foreach (Dropper d in droppers) if (d != null) d.ResetState();
+        if (shifters != null)
+        {
+            foreach (Shifter s in shifters) if (s != null) s.ResetState();
+        }
+
+        if (droppers != null)
+        {
+            foreach (Dropper d in droppers) if (d != null) d.ResetState();
+        }
 
         Physics.SyncTransforms();
     }

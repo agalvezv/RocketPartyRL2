@@ -80,7 +80,17 @@ public class RocketAgent : Agent
         public float FuelLeft;
         public float Seconds;
         public string CrashCause;
+        public float CrashX;
+        public float CrashSpeed;
     }
+
+    // Eval-only. The editor sets this before play mode. Training builds leave it false,
+    // so checkpoint spawns stay in use.
+    public static bool EvalStartPadOnly;
+
+    // Editor demo only. When set, a landing plays the game's success sequence and loads
+    // the next scene instead of resetting the episode in place.
+    public static bool DemoMode;
 
     public event System.Action<EpisodeReport> EpisodeReported;
 
@@ -92,7 +102,7 @@ public class RocketAgent : Agent
         handler = GetComponent<CollisionHandler>();
         hud = GetComponent<ShipHud>();
 
-        CollisionHandler.TrainingMode = true;
+        CollisionHandler.TrainingMode = !DemoMode;
         movement.agentControlled = true;
         Application.runInBackground = true;
         handler.Ended += OnEnded;
@@ -217,7 +227,8 @@ public class RocketAgent : Agent
         float f = Academy.Instance.EnvironmentParameters.GetWithDefault("spawn_fraction", 1f);
         int available = Mathf.CeilToInt(Mathf.Clamp01(f) * checkpoints.Count);
 
-        bool useStartPad = checkpoints.Count == 0
+        bool useStartPad = EvalStartPadOnly
+                           || checkpoints.Count == 0
                            || available == 0
                            || (f >= 0.999f && Random.value < startPadShare);
 
@@ -268,12 +279,22 @@ public class RocketAgent : Agent
             stats.Add("Rocket/" + name, name == outcome ? 1f : 0f);
         }
 
+        float crashX = 0f;
+        float crashSpeed = 0f;
+        if (outcome == "Crashed")
+        {
+            crashX = transform.position.x;
+            crashSpeed = rb.linearVelocity.magnitude;
+        }
+
         EpisodeReported?.Invoke(new EpisodeReport
         {
             Outcome = outcome,
             FuelLeft = hud.FuelFraction,
             Seconds = Time.fixedTime - episodeBeganAt,
-            CrashCause = outcome == "Crashed" ? handler.LastCause : ""
+            CrashCause = outcome == "Crashed" ? handler.LastCause : "",
+            CrashX = crashX,
+            CrashSpeed = crashSpeed
         });
     }
 

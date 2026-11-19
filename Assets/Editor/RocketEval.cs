@@ -11,8 +11,11 @@ using UnityEngine;
 public static class RocketEval
 {
     const string PhaseKey = "RocketEval.Phase";
-    const string LogPath = "Logs/step6-eval.txt";
+    const string SceneKey = "RocketEval.Scene";
+    const string DetKey = "RocketEval.Deterministic";
+    const string StartPadKey = "RocketEval.StartPadOnly";
     const string ModelPath = "Assets/RL/Models/RocketPilot.onnx";
+    const string PrefabPath = "Assets/Prefab/PlayerRocket.prefab";
     const int TargetEpisodes = 100;
     const double LaunchTimeout = 180.0;
     const double PlayTimeout = 600.0;
@@ -32,6 +35,7 @@ public static class RocketEval
 
     static RocketEval()
     {
+        RocketAgent.EvalStartPadOnly = SessionState.GetInt(StartPadKey, 0) != 0;
         if (SessionState.GetInt(PhaseKey, 0) != 0)
         {
             Note("constructor phase " + SessionState.GetInt(PhaseKey, 0));
@@ -41,11 +45,106 @@ public static class RocketEval
 
     public static void Run()
     {
-        Directory.CreateDirectory("Logs");
-        File.WriteAllText(LogPath, "");
-        SessionState.SetInt(PhaseKey, 1);
+        Begin("Assets/Scenes/Level1.unity", false, false);
+    }
+
+    public static void RunLevel2()
+    {
+        Begin("Assets/Scenes/Level2.unity", false, false);
+    }
+
+    public static void RunLevel3()
+    {
+        Begin("Assets/Scenes/Level3.unity", false, false);
+    }
+
+    public static void RunLevel4()
+    {
+        Begin("Assets/Scenes/Level4.unity", false, true);
+    }
+
+    public static void RunLevel4Deterministic()
+    {
+        Begin("Assets/Scenes/Level4.unity", true, true);
+    }
+
+    public static void RunLevel5()
+    {
+        Begin("Assets/Scenes/Level5.unity", false, true);
+    }
+
+    public static void RunLevel5Deterministic()
+    {
+        Begin("Assets/Scenes/Level5.unity", true, true);
+    }
+
+    public static void RunLevel6()
+    {
+        Begin("Assets/Scenes/Level6.unity", false, true);
+    }
+
+    public static void RunLevel6Deterministic()
+    {
+        Begin("Assets/Scenes/Level6.unity", true, true);
+    }
+
+    public static void RunLevel7()
+    {
+        Begin("Assets/Scenes/Level7.unity", false, true);
+    }
+
+    public static void RunLevel7Deterministic()
+    {
+        Begin("Assets/Scenes/Level7.unity", true, true);
+    }
+
+    public static void RunLevel8()
+    {
+        Begin("Assets/Scenes/Level8.unity", false, true);
+    }
+
+    public static void RunLevel8Deterministic()
+    {
+        Begin("Assets/Scenes/Level8.unity", true, true);
+    }
+
+    static string ScenePath => SessionState.GetString(SceneKey, "Assets/Scenes/Level1.unity");
+
+    static bool Deterministic => SessionState.GetInt(DetKey, 0) != 0;
+
+    static string LogPath
+    {
+        get
+        {
+            string name = Path.GetFileNameWithoutExtension(ScenePath);
+            if (Deterministic)
+            {
+                return "Logs/" + name + "-eval-deterministic.txt";
+            }
+
+            return "Logs/" + name + "-eval.txt";
+        }
+    }
+
+    static void Begin(string scenePath, bool deterministic, bool startPadOnly)
+    {
+        landed = crashed = fuelEmpty = timeout = 0;
+        fuelSum = timeSum = 0f;
+        causes.Clear();
+        listening = false;
+        finished = false;
         phaseStart = -1;
-        Note("run");
+        Directory.CreateDirectory("Logs");
+        SessionState.SetString(SceneKey, scenePath);
+        SessionState.SetInt(DetKey, deterministic ? 1 : 0);
+        SessionState.SetInt(StartPadKey, startPadOnly ? 1 : 0);
+        RocketAgent.EvalStartPadOnly = startPadOnly;
+        File.WriteAllText(LogPath, "");
+        Note("scene=" + scenePath);
+        Note("deterministic=" + (deterministic ? 1 : 0));
+        Note("startPadOnly=" + (startPadOnly ? 1 : 0));
+        SessionState.SetInt(PhaseKey, 1);
+        Note("run " + scenePath);
         Hook();
     }
 
@@ -130,8 +229,9 @@ public static class RocketEval
             return;
         }
 
-        Note("opening Level 1");
-        EditorSceneManager.OpenScene("Assets/Scenes/Level1.unity");
+        Note("opening " + ScenePath);
+        EditorSceneManager.OpenScene(ScenePath);
+        RocketAgent.EvalStartPadOnly = SessionState.GetInt(StartPadKey, 0) != 0;
         PlayerSettings.runInBackground = true;
         Application.runInBackground = true;
         Note("enter play");
@@ -140,8 +240,7 @@ public static class RocketEval
 
     static bool Assign(ModelAsset model)
     {
-        const string path = "Assets/Prefab/PlayerRocket.prefab";
-        GameObject root = PrefabUtility.LoadPrefabContents(path);
+        GameObject root = PrefabUtility.LoadPrefabContents(PrefabPath);
         BehaviorParameters behavior = root.GetComponent<BehaviorParameters>();
         if (behavior == null)
         {
@@ -151,11 +250,30 @@ public static class RocketEval
 
         behavior.Model = model;
         behavior.BehaviorType = BehaviorType.InferenceOnly;
-        PrefabUtility.SaveAsPrefabAsset(root, path);
+        behavior.DeterministicInference = Deterministic;
+        PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
         PrefabUtility.UnloadPrefabContents(root);
         AssetDatabase.SaveAssets();
-        Note("model assigned");
+        Note("model assigned deterministic=" + (Deterministic ? 1 : 0));
         return true;
+    }
+
+    static void RestoreTrainerBehavior()
+    {
+        RocketAgent.EvalStartPadOnly = false;
+        SessionState.SetInt(StartPadKey, 0);
+        SessionState.SetInt(DetKey, 0);
+        GameObject root = PrefabUtility.LoadPrefabContents(PrefabPath);
+        BehaviorParameters behavior = root.GetComponent<BehaviorParameters>();
+        if (behavior != null)
+        {
+            behavior.BehaviorType = BehaviorType.Default;
+            behavior.DeterministicInference = false;
+            PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
+        }
+
+        PrefabUtility.UnloadPrefabContents(root);
+        AssetDatabase.SaveAssets();
     }
 
     static void Collect(double now)
@@ -221,6 +339,14 @@ public static class RocketEval
                 break;
         }
 
+        Note("episode=" + Count
+             + " outcome=" + report.Outcome
+             + " crashCause=" + (report.CrashCause ?? "")
+             + " crashX=" + report.CrashX.ToString("0.00")
+             + " crashSpeed=" + report.CrashSpeed.ToString("0.00")
+             + " fuel=" + report.FuelLeft.ToString("0.000")
+             + " seconds=" + report.Seconds.ToString("0.000"));
+
         if (Count >= TargetEpisodes)
         {
             finished = true;
@@ -253,6 +379,7 @@ public static class RocketEval
 
         text.AppendLine("STEP6_EVAL_OK");
         Note(text.ToString().TrimEnd());
+        RestoreTrainerBehavior();
         EditorApplication.isPlaying = false;
         EditorApplication.Exit(0);
     }
@@ -261,6 +388,7 @@ public static class RocketEval
     {
         SessionState.SetInt(PhaseKey, 0);
         Note("STEP6_EVAL_FAIL " + message);
+        RestoreTrainerBehavior();
         EditorApplication.isPlaying = false;
         EditorApplication.Exit(1);
     }
